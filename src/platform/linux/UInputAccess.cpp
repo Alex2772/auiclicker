@@ -48,7 +48,29 @@ AOptional<APath> findExecutable(AStringView name) {
     return std::nullopt;
 }
 
-bool canElevate() { return findExecutable(PKEXEC).hasValue() && findExecutable(CHOWN).hasValue(); }
+/**
+ * @brief Why the administrator rights can't be asked for; empty when they can be.
+ * @details
+ * Nothing can be run with the rights of an administrator inside a Flatpak. There the device is given to the user by a
+ * udev rule.
+ */
+AOptional<injector::Unavailable> noWayToElevate() {
+    if (std::getenv("FLATPAK_ID")) {
+        return injector::Unavailable {
+            .reason =
+                "Opening {} requires administrator rights, and a Flatpak can't get them: the device has to be "
+                "given to your user by a udev rule, as the README of AUIclicker says"_format(UINPUT_PATH),
+        };
+    }
+    if (findExecutable(PKEXEC) && findExecutable(CHOWN)) {
+        return std::nullopt;
+    }
+    return injector::Unavailable {
+        .reason = "Opening {} requires administrator rights, but pkexec or chown is not found"_format(UINPUT_PATH),
+    };
+}
+
+bool canElevate() { return !noWayToElevate().hasValue(); }
 
 /**
  * @brief Opens /dev/uinput as is; nullptr if the rights are missing.
@@ -104,11 +126,8 @@ AFuture<InjectorOpenResult> openInputInjector(InjectorAccess access) {
     try {
         auto device = openDirectly();
         if (!device) {
-            if (!canElevate()) {
-                co_return injector::Unavailable {
-                    .reason = "Opening {} requires administrator rights, but pkexec or chown is not found"_format(
-                        UINPUT_PATH),
-                };
+            if (const auto blocked = noWayToElevate()) {
+                co_return *blocked;
             }
             if (access == InjectorAccess::DIRECT_ONLY) {
                 co_return injector::Unavailable {

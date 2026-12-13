@@ -97,6 +97,18 @@ private:
 };
 
 /**
+ * @brief FLATPAK_ID in the environment while the object lives: what Flatpak sets for an application it runs.
+ */
+class Flatpak {
+public:
+    Flatpak() { ::setenv("FLATPAK_ID", "io.github.alex2772.auiclicker", 1); }
+    ~Flatpak() { ::unsetenv("FLATPAK_ID"); }
+
+    Flatpak(const Flatpak&) = delete;
+    Flatpak& operator=(const Flatpak&) = delete;
+};
+
+/**
  * @brief What the application reports about the device once pkexec has exited with `exitCode`.
  * @return empty if the device is reported ready, or nothing is reported in time.
  */
@@ -200,5 +212,23 @@ TEST_F(UinputAccessTest, OffersNothingWithoutPkexec) {
         unavailable->reason,
         AString("Opening /dev/uinput requires administrator rights, but pkexec or chown is "
                 "not found"));
+    EXPECT_FALSE(unavailable->canElevate);
+}
+
+/**
+ * @brief A Flatpak can't get the rights: the window says how the user gets them instead, and offers nothing.
+ */
+TEST_F(UinputAccessTest, ExplainsTheRuleUnderFlatpak) {
+    Flatpak flatpak;
+    auto opened = openInputInjector(InjectorAccess::ELEVATE_IF_NEEDED);
+
+    // the device is closed, and that is seen before the first suspension of the coroutine
+    ASSERT_TRUE(opened.hasResult());
+    const auto unavailable = std::get_if<injector::Unavailable>(&*opened);
+    ASSERT_NE(unavailable, nullptr);
+    EXPECT_EQ(
+        unavailable->reason,
+        AString("Opening /dev/uinput requires administrator rights, and a Flatpak can't get them: the device "
+                "has to be given to your user by a udev rule, as the README of AUIclicker says"));
     EXPECT_FALSE(unavailable->canElevate);
 }
