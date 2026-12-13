@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+    <id>io.github.alex2772.auiclicker</id>
+    <metadata_license>CC0-1.0</metadata_license>
+    <name>AUIclicker</name>
+    <summary>An autoclicker</summary>
+    <description>
+        <p>
+            AUIclicker presses the mouse button you choose, as often as you choose, until you stop it or until it has
+            clicked as many times as you asked. It is started and stopped by its window, or by a global shortcut of the
+            desktop.
+        </p>
+        <p>
+            The clicks come from a virtual mouse of the application, so every window takes them, on Wayland and on X11
+            alike.
+        </p>
+    </description>
+    <launchable type="desktop-id">io.github.alex2772.auiclicker.desktop</launchable>
+    <url type="homepage">https://github.com/Alex2772/auiclicker</url>
+    <developer id="io.github.alex2772">
+        <name>Alex2772</name>
+    </developer>
+    <releases>
+        <release version="@PROJECT_VERSION@" date="2026-12-14"/>
+    </releases>
+    <content_rating type="oars-1.1"/>
+</component>

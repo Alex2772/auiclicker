@@ -1,0 +1,36 @@
+# Flatpak manifest for AUIclicker. README.md says how to build and run it, and what the sandbox takes from it.
+app-id: io.github.alex2772.auiclicker
+runtime: org.freedesktop.Platform
+runtime-version: '25.08'
+sdk: org.freedesktop.Sdk
+command: auiclicker
+finish-args:
+  - --socket=fallback-x11
+  - --socket=wayland
+  # The fonts of the user and their configuration of them: the runtime has a few fonts of its own.
+  - --filesystem=xdg-data/fonts:ro
+  - --filesystem=xdg-config/fontconfig:ro
+  # /dev/uinput, the virtual mouse: there is no narrower value for it. The device node is only exposed; the rights to
+  # it are given by a udev rule.
+  - --device=all
+modules:
+  - name: auiclicker
+    buildsystem: cmake-ninja
+    config-opts:
+      - -DCMAKE_BUILD_TYPE=Release
+      - -DBUILD_TESTING=OFF
+    build-options:
+      # AUI.Boot fetches AUI and its dependencies when CMake configures the project, so the build needs the network.
+      build-args:
+        - --share=network
+      env:
+        # The build sandbox has no writable HOME, so AUI.Boot keeps its cache inside the module build directory.
+        AUIB_CACHE_DIR: /run/build/auiclicker/.aui-boot
+    sources:
+      - type: dir
+        path: .
+        skip:
+          - .git
+          - .flatpak-builder
+          - build
+          - build-flatpak

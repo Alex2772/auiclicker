@@ -60,7 +60,8 @@ The desktop entry has to run the application by a path the desktop can find: an 
 
 - Linux with the `uinput` module of the kernel. If there is no `/dev/uinput`, `modprobe uinput` creates it.
 - `xdg-desktop-portal` with a backend that implements the GlobalShortcuts interface, for the global shortcut.
-- Access to `/dev/uinput`, or `pkexec` and the password of an administrator.
+- Access to `/dev/uinput`, or `pkexec` and the password of an administrator. A Flatpak has only the first way: the
+  udev rule.
 
 # Building
 
@@ -88,44 +89,48 @@ sed "s|^Exec=.*|Exec=$(pwd)/build/bin/auiclicker|" build/auiclicker/io.github.al
     >~/.local/share/applications/io.github.alex2772.auiclicker.desktop
 ```
 
-## AppImage
+## Flatpak
 
-An AppImage is a single file that needs no installation: the libraries travel inside it. It takes the C library, the
-libraries of X and the video driver from the system it runs on, so they have to be as new as those of the system the
-image was built on.
-
-The image is packed by AUI (`AUI_APP_PACKAGING`) from a Release build, which links nothing for remote debugging:
-
-```shell
-cmake -B build-appimage -GNinja -DCMAKE_BUILD_TYPE=Release -DAUI_APP_PACKAGING=AUI_APPIMAGE
-cmake --build build-appimage --parallel 8
-cpack --config build-appimage/CPackConfig.cmake -B build-appimage/artifacts
-```
-
-The image is `build-appimage/artifacts/AUIclicker.AppImage`. To make it, `linuxdeploy` is downloaded into the same
-directory.
-
-The packing is done by the script of this project, `tools/packaging/appimage-generate.cmake.in`, and not by the one
-`aui_app` makes: that one loses the image. `CMakeLists.txt` says why.
-
-Started by a click on the file, the image gives no global shortcut, as anything started not by the desktop. For the
-shortcut, the entry of the application runs the image, and names the icon by path, since the icons of the image are
-installed nowhere. The image has to stay where it is then.
+A Flatpak runs on every Linux desktop from one build, in a sandbox of its own. It takes `flatpak-builder`, the SDK of
+freedesktop, and the compose tool of AppStream, which `flatpak-builder` runs for the metainfo of the application. On
+Fedora the tool is an addon, `sudo appstreamcli install org.freedesktop.appstream.compose`, as `appstreamcli compose`
+says when the addon is missing.
 
 ```shell
-mkdir -p ~/.local/share/applications
-APPIMAGE=$(pwd)/build-appimage/artifacts/AUIclicker.AppImage
-sed -e "s|^Exec=.*|Exec=\"$APPIMAGE\"|" \
-    -e "s|^Icon=.*|Icon=$(pwd)/build-appimage/auiclicker/hicolor/256x256/apps/io.github.alex2772.auiclicker.png|" \
-    build-appimage/auiclicker/io.github.alex2772.auiclicker.desktop \
-    >~/.local/share/applications/io.github.alex2772.auiclicker.desktop
+flatpak install flathub org.freedesktop.Platform//25.08 org.freedesktop.Sdk//25.08
+flatpak-builder --user --force-clean --ccache --install build-flatpak io.github.alex2772.auiclicker.yml
+flatpak run io.github.alex2772.auiclicker
 ```
+
+Installed, the application is among the others in the overview, and the desktop knows it by its id, which is what the
+global shortcut needs.
+
+Every build builds AUI with its dependencies: AUI.Boot keeps them in the build directory, and `--force-clean` erases it.
+That takes about six minutes the first time; `--ccache` keeps what the compilers have made, and a build that follows
+takes about two.
+
+The Flatpak is built in Release, without the tests, and without `aui::dev_extras`.
+
+The sandbox changes two things for the application:
+
+- `/dev/uinput` is visible inside it (`--device=all`; Flatpak has no narrower value for the device), but the rights to
+  the device are not given by that. Nothing can be run with the rights of an administrator inside a Flatpak, so the
+  window offers no way to get them and says so instead: the device has to be given to the user by the udev rule above.
+- The application has a home of its own, `~/.var/app/io.github.alex2772.auiclicker`, where its settings are in
+  `data/io.github.alex2772.auiclicker/settings.json`, apart from the settings of a build that is not a Flatpak.
+
+The manifest builds the sources of this directory and lets AUI.Boot fetch AUI and its dependencies when CMake
+configures the project, with the network on for the build (`--share=network`). That is good for a build of your own;
+Flathub does not take a build that fetches what it builds. For Flathub, every source AUI.Boot fetches has to become a
+module of the manifest.
 
 # Testing
 
 ```shell
 cmake --build build --target Tests && ./build/bin/Tests
 ```
+
+The tests and the fake portal are built unless CMake is given `-DBUILD_TESTING=OFF`, which is how the Flatpak is built.
 
 The tests of the shortcut talk to `tools/fake-portal` on a message bus of their own, so that no dialog is opened on the
 desktop. The bus is run by `dbus-broker` or `dbus-daemon`, whichever is installed; without either, these tests are
@@ -199,8 +204,10 @@ and type in its window.
 | `src/platform/linux/`  | The portal client, and the injector on `/dev/uinput` with the way to get its rights. |
 | `src/DebugHooks.*`     | The hooks of `aui-remote`; Debug builds only.                             |
 | `tools/fake-portal/`   | The stand-in for the portal; tests and development only.                  |
-| `tools/packaging/`     | The script that packs the AppImage.                                        |
 | `tests/`               | The tests.                                                                |
+
+`io.github.alex2772.auiclicker.yml` at the root is the manifest of the Flatpak, and
+`io.github.alex2772.auiclicker.metainfo.xml.in` is what software centers show about the application.
 
 # Windows
 
