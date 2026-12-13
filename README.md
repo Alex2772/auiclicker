@@ -5,7 +5,7 @@ An autoclicker for Linux, made with [AUI](https://github.com/aui-framework/aui).
 ![The window](screenshot.png)
 
 - Any button of the mouse; single, double and triple clicks.
-- From a millisecond to an hour between the clicks, with an optional random deviation, and a press duration of its own.
+- From ten milliseconds to a minute between the clicks, chosen on a slider, with an optional random interval.
 - A number of clicks, or until stopped.
 - A global shortcut of the desktop: it toggles the clicker, or clicks for as long as the keys are held.
 - Wayland and X11. No daemon, and no external tool to install.
@@ -31,6 +31,11 @@ is needed then:
     KERNEL=="uinput", TAG+="uaccess", OPTIONS+="static_node=uinput"
 
 `uaccess` lets the user of the active session open the device; `static_node` makes the device exist from the boot on.
+
+## Settings
+
+The settings are kept in `~/.local/share/io.github.alex2772.auiclicker/settings.json`. How long the button stays pressed
+at every click is set only there, by `holdMs`: the window does not show it, as its default of 20 ms needs no choosing.
 
 ## Global shortcut
 

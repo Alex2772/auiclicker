@@ -3,7 +3,9 @@
 #include <AUI/Common/AProperty.h>
 #include <AUI/Json/Conversion.h>
 #include <AUI/Reflect/AEnumerate.h>
+#include <AUI/Traits/strings.h>
 #include <algorithm>
+#include <cmath>
 
 /**
  * @brief Mouse button pressed by the clicker.
@@ -81,10 +83,73 @@ struct SettingRange {
     int max;
 };
 
-inline constexpr SettingRange INTERVAL_MS_RANGE { .min = 1, .max = 3'600'000 };
+/**
+ * @brief From a hundred clicks a second to a minute between two clicks: what a person would choose. The slider of the
+ * window covers the whole range.
+ */
+inline constexpr SettingRange INTERVAL_MS_RANGE { .min = 10, .max = 60'000 };
 inline constexpr SettingRange JITTER_MS_RANGE { .min = 0, .max = 60'000 };
 inline constexpr SettingRange HOLD_MS_RANGE { .min = 1, .max = 60'000 };
 inline constexpr SettingRange REPEAT_COUNT_RANGE { .min = 1, .max = 1'000'000 };
+
+/**
+ * @brief Position of an interval on its slider: 0 at the minimum of INTERVAL_MS_RANGE, 1 at its maximum. Equal parts of
+ * the track multiply the interval by the same factor, so the whole range is as easy to drag through.
+ */
+inline float intervalOnSlider(int intervalMs) {
+    const auto low = std::log(static_cast<double>(INTERVAL_MS_RANGE.min));
+    const auto high = std::log(static_cast<double>(INTERVAL_MS_RANGE.max));
+    return static_cast<float>((std::log(static_cast<double>(intervalMs)) - low) / (high - low));
+}
+
+/**
+ * @brief The interval at a position of its slider: the nearest number that reads well, that is whole milliseconds up
+ * to 100, tens up to a second, hundreds up to ten seconds, and so on.
+ */
+inline int intervalAtSlider(float position) {
+    const auto low = std::log(static_cast<double>(INTERVAL_MS_RANGE.min));
+    const auto high = std::log(static_cast<double>(INTERVAL_MS_RANGE.max));
+    const auto interval = std::exp(std::lerp(low, high, static_cast<double>(position)));
+    // a hundredth of the interval, and never less than a millisecond
+    const auto step = std::max(1.0, std::pow(10.0, std::floor(std::log10(interval)) - 1.0));
+    // both are whole, so the product is exact: rounding the product itself could lose a unit
+    const auto rounded = std::lround(interval / step) * std::lround(step);
+    return std::clamp(static_cast<int>(rounded), INTERVAL_MS_RANGE.min, INTERVAL_MS_RANGE.max);
+}
+
+/**
+ * @brief The interval as the window writes it, followed by the rate it gives: "100 ms, 10 clicks per second".
+ * @details
+ * From a second on, the interval is written in seconds. A rate slower than a click in ten seconds is not written: it
+ * would be a zero with a digit.
+ */
+inline AString intervalTitle(int intervalMs) {
+    const auto seconds = static_cast<float>(intervalMs) / 1000.0f;
+    const auto interval = [&]() -> AString {
+        if (intervalMs < 1000) {
+            return "{} ms"_format(intervalMs);
+        }
+        if (intervalMs >= 60'000) {
+            return "{} min"_format(intervalMs / 60'000);
+        }
+        if (intervalMs % 1000 == 0) {
+            return "{} s"_format(intervalMs / 1000);
+        }
+        if (intervalMs % 100 == 0) {
+            return "{:.1f} s"_format(seconds);
+        }
+        return "{:.2f} s"_format(seconds);
+    }();
+
+    const auto rate = 1000.0 / intervalMs;
+    if (rate < 0.1) {
+        return interval;
+    }
+    // whole numbers are written without a zero after the point
+    const auto rateText =
+        rate >= 10.0 || std::abs(rate - std::round(rate)) < 0.05 ? "{:.0f}"_format(rate) : "{:.1f}"_format(rate);
+    return "{}, {} {} per second"_format(interval, rateText, rateText == "1" ? "click" : "clicks");
+}
 
 /**
  * @brief Brings the values back into their ranges, as they are: for the values just read from disk.

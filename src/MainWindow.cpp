@@ -4,12 +4,11 @@
 #include <AUI/Layout/AStackedLayout.h>
 #include <AUI/AppInfo.h>
 #include <AUI/Common/APropertyPrecomputed.h>
-#include <AUI/Model/AListModel.h>
 #include <AUI/Util/UIBuildingHelpers.h>
-#include <AUI/View/ADropdownList.h>
 #include <AUI/View/AHDividerView.h>
 #include <AUI/View/ANumberPicker.h>
 #include <AUI/View/ARadioButton.h>
+#include <AUI/View/ASlider.h>
 #include <AUI/View/AText.h>
 #include <AUI/View/Dynamic.h>
 
@@ -94,20 +93,41 @@ _<AView> choice(AProperty<T>& property, T value, AString title) {
 }
 
 /**
- * @brief A dropdown listing every value of an enumerated setting.
+ * @brief A radio button per value of an enumerated setting, each named as the value reads.
  */
 template <Enumerated T>
-_<ADropdownList> choiceDropdown(AProperty<T>& property) {
-    AVector<AString> titles;
-    for (const auto value : aui::enumerate::ALL_VALUES<T>) {
-        titles << enumTitle(value);
-    }
-    const auto list = _new<ADropdownList>(_new<AListModel<AString>>(std::move(titles)));
-    AObject::connect(AUI_REACT(int(enumIndex(*property))), list, [list](int index) { list->selectionId() = index; });
-    AObject::connect(list->selectionId().changed, list, [property = &property](int index) {
-        *property = aui::enumerate::ALL_VALUES<T>[index];
-    });
-    return list;
+_<AView> choices(AProperty<T>& property) {
+    return [&]<size_t... I>(std::index_sequence<I...>) {
+        constexpr auto values = aui::enumerate::ALL_VALUES<T>;
+        return Horizontal { choice(property, values[I], enumTitle(values[I]))... }()
+            AUI_OVERRIDE_STYLE { LayoutSpacing { 12_dp } };
+    }(std::make_index_sequence<aui::enumerate::ALL_VALUES<T>.size()> {});
+}
+
+/**
+ * @brief The interval on a slider, with the value written over the track.
+ * @details
+ * The slider is made as tall as a row of the settings. By itself it is as tall as its track, a few pixels, and a thin
+ * strip is hard to hit.
+ */
+_<AView> intervalSlider(const _<AAutoclicker>& clicker) {
+    return Vertical {
+        Horizontal {
+          Label { "Interval" },
+          SpacerExpanding {},
+          Label { AUI_REACT(intervalTitle(*clicker->settings.intervalMs)) },
+        },
+        Slider {
+          .value = AUI_REACT(intervalOnSlider(*clicker->settings.intervalMs)),
+          .onValueChanged =
+              [clicker](aui::float_within_0_1 position) { clicker->settings.intervalMs = intervalAtSlider(position); },
+          .handle = Centered { _new<AView>() AUI_OVERRIDE_STYLE {
+            BackgroundSolid { AStylesheet::getOsThemeColor() },
+            FixedSize { 16_dp },
+            BorderRadius { 8_dp },
+          } }(),
+        }() AUI_OVERRIDE_STYLE { MinSize { {}, 24_dp } },
+    }() AUI_OVERRIDE_STYLE { LayoutSpacing { 2_dp } };
 }
 
 /**
@@ -257,18 +277,19 @@ _<AViewContainer> MainWindow::settingsForm() {
         repeatCount->setEnabled(enabled);
     });
 
-    return _form({
-      { "Interval"_as, numberPicker(clicker->settings.intervalMs, INTERVAL_MS_RANGE, "ms") },
-      { "Click rate"_as, Centered { Label { AUI_REACT("{:.1f} per second"_format(*clicker->clicksPerSecond)) } } },
-      { "Random deviation"_as, numberPicker(clicker->settings.jitterMs, JITTER_MS_RANGE, "ms") },
-      { "Press duration"_as, numberPicker(clicker->settings.holdMs, HOLD_MS_RANGE, "ms") },
-      { "Button"_as, choiceDropdown(clicker->settings.button) },
-      { "Click"_as, choiceDropdown(clicker->settings.type) },
+    const auto form = _form({
+      { "Mouse button"_as, choices(clicker->settings.button) },
+      { "Click"_as, choices(clicker->settings.type) },
       { "Repeat"_as,
         Horizontal {
           choice(clicker->settings.repeatForever, true, "Forever"),
           choice(clicker->settings.repeatForever, false, "Times"),
           repeatCount,
+        }() AUI_OVERRIDE_STYLE { LayoutSpacing { 4_dp } } },
+      { "Random interval"_as,
+        Horizontal {
+          Label { "±" },
+          numberPicker(clicker->settings.jitterMs, JITTER_MS_RANGE, "ms"),
         }() AUI_OVERRIDE_STYLE { LayoutSpacing { 4_dp } } },
       { "Hotkey"_as,
         Horizontal {
@@ -276,6 +297,11 @@ _<AViewContainer> MainWindow::settingsForm() {
           choice(clicker->settings.hotkeyMode, HotkeyMode::HOLD, "Clicks while held"),
         }() AUI_OVERRIDE_STYLE { LayoutSpacing { 12_dp } } },
     }) AUI_OVERRIDE_STYLE { LayoutSpacing { 4_dp } };
+
+    return Vertical {
+        intervalSlider(clicker),
+        form,
+    } AUI_OVERRIDE_STYLE { LayoutSpacing { 8_dp } };
 }
 
 _<AButton> MainWindow::startButton() {

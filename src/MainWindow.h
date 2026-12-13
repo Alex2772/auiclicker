@@ -39,7 +39,7 @@ private:
     _<AView> hotkeyAction();
 
     /**
-     * @brief The settings, two-way bound to the clicker.
+     * @brief The settings, two-way bound to the clicker: the interval on a slider, the rest on a form.
      */
     _<AViewContainer> settingsForm();
 
