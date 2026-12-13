@@ -11,6 +11,7 @@
 #include <AUI/Platform/AProcess.h>
 #include <AUI/Util/kAUI.h>
 
+#include "../../RootCause.h"
 #include "DescriptorSocket.h"
 #include "LastError.h"
 #include "UInputAccess.h"
@@ -125,6 +126,6 @@ AFuture<InjectorOpenResult> openInputInjector(InjectorAccess access) {
         co_return InjectorOpenResult { AUInputInjector::create(std::move(*device)) };
     } catch (const AException& e) {
         ALogger::err(LOG_TAG) << "Can't open the virtual mouse: " << e;
-        co_return injector::Unavailable { .reason = e.getMessage(), .canElevate = canElevate() };
+        co_return injector::Unavailable { .reason = rootCauseMessage(e), .canElevate = canElevate() };
     }
 }
