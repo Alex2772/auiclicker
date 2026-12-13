@@ -18,14 +18,15 @@ The application adds a mouse of its own to the system: it opens `/dev/uinput` an
 ydotool does. The compositor sees a real device, so the clicks reach every window, on Wayland and on X11 alike. The
 code is in `src/platform/linux/UInputInjector.cpp`.
 
-`/dev/uinput` belongs to root. When the user can't open it, the window offers to request the rights: the application
-runs `auiclicker-uinput-helper` through `pkexec`, and the system asks for a password. The helper opens the device and
-passes the descriptor back to the application through a socket, then exits. It is the only part that runs as root, and
-opening the device is all it does; the application configures the device itself.
+`/dev/uinput` belongs to root. When the user can't open it, the window offers to get the rights: the application runs
+`chown` through `pkexec`, and the system asks for a password. From then on the device belongs to the user, and the
+application opens and configures it itself, as it does for a user that has got the device from a udev rule. Nothing of
+the application runs as root.
 
-polkit runs a program without an action of its own, as this helper is, for administrators only: the password of a user
-of `wheel` on Fedora, of `sudo` on Ubuntu. Another user can be given the device by a udev rule instead, and no password
-is needed then:
+polkit runs a program without an action of its own, as `chown` is here, for administrators only: the password of a user
+of `wheel` on Fedora, of `sudo` on Ubuntu. The device goes back to root at the next boot, so the password is asked once
+a boot. Until then every program of the user can send input, as it can with the rule below: on Wayland that is otherwise
+impossible. The rule gives the device for good, and no password is needed then:
 
     # /etc/udev/rules.d/60-uinput.rules
     KERNEL=="uinput", TAG+="uaccess", OPTIONS+="static_node=uinput"
@@ -76,9 +77,6 @@ cmake --build build --parallel 8
 ./build/bin/auiclicker
 ```
 
-`auiclicker-uinput-helper` is put next to `auiclicker` and has to stay there: the application looks for it next to its
-own executable.
-
 Run this way, the application has no global shortcut. That takes the desktop entry of the application, which the
 build makes as `build/auiclicker/io.github.alex2772.auiclicker.desktop`. `cmake --install` puts it next to the
 application, with the path of the executable in it. For a build that stays where it is, the entry goes to the
@@ -108,7 +106,7 @@ The image is `build-appimage/artifacts/AUIclicker.AppImage`. To make it, `linuxd
 directory.
 
 The packing is done by the script of this project, `tools/packaging/appimage-generate.cmake.in`, and not by the one
-`aui_app` makes: that one leaves the helper out of the image, and loses the image itself. `CMakeLists.txt` says how.
+`aui_app` makes: that one loses the image. `CMakeLists.txt` says why.
 
 Started by a click on the file, the image gives no global shortcut, as anything started not by the desktop. For the
 shortcut, the entry of the application runs the image, and names the icon by path, since the icons of the image are
@@ -196,10 +194,10 @@ and type in its window.
 | `src/MainWindow.*`     | The window.                                                               |
 | `src/RootCause.h`      | The failure behind the futures it has come through.                       |
 | `src/ClickSettings.h`  | The settings.                                                             |
+| `src/Choice.h`         | A radio button bound to a value of a property.                            |
 | `src/platform/`        | What a platform provides: the global shortcut and the injector of clicks. |
-| `src/platform/linux/`  | The portal client, the injector on `/dev/uinput`, the socket for the descriptor. |
+| `src/platform/linux/`  | The portal client, and the injector on `/dev/uinput` with the way to get its rights. |
 | `src/DebugHooks.*`     | The hooks of `aui-remote`; Debug builds only.                             |
-| `uinput-helper/`       | The part that runs as root.                                               |
 | `tools/fake-portal/`   | The stand-in for the portal; tests and development only.                  |
 | `tools/packaging/`     | The script that packs the AppImage.                                        |
 | `tests/`               | The tests.                                                                |

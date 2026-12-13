@@ -32,19 +32,6 @@ if (CMAKE_BUILD_TYPE STREQUAL "Debug")
 endif ()
 
 if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    # The only code that runs with administrator rights: opens /dev/uinput and passes the descriptor to the application
-    # that requested it. The application finds it next to its own executable.
-    add_executable(auiclicker-uinput-helper uinput-helper/main.cpp)
-    # next to the application, where the application looks for it
-    set_target_properties(auiclicker-uinput-helper PROPERTIES
-            CXX_STANDARD 20
-            RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
-    target_link_options(auiclicker-uinput-helper PRIVATE -static-libstdc++ -static-libgcc)
-    install(TARGETS auiclicker-uinput-helper RUNTIME DESTINATION bin)
-
-    target_compile_definitions(${PROJECT_NAME}
-            PRIVATE AUICLICKER_HELPER_NAME="$<TARGET_FILE_NAME:auiclicker-uinput-helper>")
-
     # Stands in for the GlobalShortcuts portal of the desktop on a message bus of its own. The tests play the user by
     # it, and so does aui-remote: a development instrument, never installed.
     add_executable(auiclicker-fake-portal
@@ -55,8 +42,6 @@ if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
             CXX_STANDARD 20
             RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
     aui_link(auiclicker-fake-portal PRIVATE aui::core aui::views)
-else ()
-    target_compile_definitions(${PROJECT_NAME} PRIVATE AUICLICKER_HELPER_NAME="")
 endif ()
 
 # Compile assets
@@ -64,13 +49,6 @@ aui_compile_assets(${PROJECT_NAME})
 
 # Enable testing
 aui_enable_tests(${PROJECT_NAME})
-
-if (TARGET auiclicker-uinput-helper)
-    target_compile_definitions(Tests PRIVATE
-            AUICLICKER_HELPER_PATH="$<TARGET_FILE:auiclicker-uinput-helper>"
-            AUICLICKER_HELPER_NAME="$<TARGET_FILE_NAME:auiclicker-uinput-helper>")
-    add_dependencies(Tests auiclicker-uinput-helper)
-endif ()
 
 if (TARGET auiclicker-fake-portal)
     target_sources(Tests PRIVATE
@@ -92,14 +70,12 @@ aui_app(TARGET ${PROJECT_NAME}
 )
 
 if (AUI_APPIMAGE_ENABLED)
-    # The script aui_app makes deploys the executable alone, and tells linuxdeploy the image by a relative name: the
-    # image is made in the directory linuxdeploy is extracted to, and is gone with it. This one takes the helper
-    # along, names the image by an absolute path, and makes .DirIcon of a PNG, the only icon appimagetool accepts
-    # at the root.
+    # The script aui_app makes tells linuxdeploy the image by a relative name: the image is made in the directory
+    # linuxdeploy is extracted to, and is gone with it. This one names the image by an absolute path, and makes
+    # .DirIcon of a PNG, the only icon appimagetool accepts at the root.
     set(APP_BUILD_FILES "${PROJECT_BINARY_DIR}/${PROJECT_NAME}")
     file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/packaging/executables.cmake" CONTENT [=[
 set(APPLICATION "$<TARGET_FILE:auiclicker>")
-set(HELPER "$<TARGET_FILE:auiclicker-uinput-helper>")
 ]=])
     configure_file(tools/packaging/appimage-generate.cmake.in
             "${CMAKE_CURRENT_BINARY_DIR}/packaging/appimage-generate.cmake" @ONLY)

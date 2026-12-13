@@ -12,17 +12,14 @@
 #include <AUI/Util/kAUI.h>
 
 #include "../../RootCause.h"
-#include "DescriptorSocket.h"
 #include "LastError.h"
-#include "UInputAccess.h"
 #include "UInputInjector.h"
-
-using namespace std::chrono_literals;
 
 namespace {
 constexpr auto LOG_TAG = "uinput";
 constexpr auto UINPUT_PATH = "/dev/uinput";
 constexpr std::string_view PKEXEC = "pkexec";
+constexpr std::string_view CHOWN = "chown";
 
 /**
  * @brief Exit code of pkexec when the user has dismissed the authentication.
@@ -30,9 +27,9 @@ constexpr std::string_view PKEXEC = "pkexec";
 constexpr int PKEXEC_DISMISSED = 126;
 
 /**
- * @brief How long to wait for the descriptor after the helper has exited.
+ * @brief Exit code of pkexec when it could not ask at all: there is nobody to ask for the password, or it is refused.
  */
-constexpr auto DESCRIPTOR_TIMEOUT = 3s;
+constexpr int PKEXEC_NOT_AUTHORIZED = 127;
 
 /**
  * @brief Looks the executable up in PATH.
@@ -51,7 +48,7 @@ AOptional<APath> findExecutable(AStringView name) {
     return std::nullopt;
 }
 
-bool canElevate() { return findExecutable(PKEXEC).hasValue() && uinputHelperPath().isRegularFileExists(); }
+bool canElevate() { return findExecutable(PKEXEC).hasValue() && findExecutable(CHOWN).hasValue(); }
 
 /**
  * @brief Opens /dev/uinput as is; nullptr if the rights are missing.
@@ -69,16 +66,16 @@ _<UnixFd> openDirectly() {
 }
 
 /**
- * @brief Opens /dev/uinput with administrator rights.
+ * @brief Makes /dev/uinput belong to this user, so that the application opens it as is.
  * @details
- * pkexec runs the helper, which opens the device and passes the descriptor back through a socket. The helper does
- * nothing else with its rights: the device is configured by the application itself.
+ * pkexec runs chown. That is all that is done with the administrator rights: the device is opened and configured by
+ * the application itself, the way it is done when the user has got the device from a udev rule. The device stays with
+ * the user until the next boot: taking it back would ask for the password again.
  */
-AFuture<_<UnixFd>> openElevated() {
-    auto socket = _new<DescriptorSocket>();
+AFuture<> giveDeviceToUser() {
     auto process = AProcess::create({
       .executable = *findExecutable(PKEXEC),
-      .args = AProcess::ArgStringList { .list = { uinputHelperPath(), socket->path() } },
+      .args = AProcess::ArgStringList { .list = { *findExecutable(CHOWN), AString::number(getuid()), UINPUT_PATH } },
     });
     process->run();
     AUI_DEFER {
@@ -87,24 +84,21 @@ AFuture<_<UnixFd>> openElevated() {
             process->terminate();
         }
     };
-    auto descriptor = receiveDescriptor(socket);
-
-    // the helper sends the descriptor before it exits, so by the time pkexec is done the descriptor is already here
     const auto exitCode = co_await (AUI_THREADPOOL { return process->waitForExitCode(); });
     if (exitCode == PKEXEC_DISMISSED) {
         throw AException("Administrator rights were not granted");
     }
-    if (exitCode != 0) {
-        throw AException("The privileged helper has failed with exit code {}"_format(exitCode));
+    if (exitCode == PKEXEC_NOT_AUTHORIZED) {
+        throw AException(
+            "The administrator rights could not be requested: there is nobody to ask for the password, or "
+            "this user is not allowed to");
     }
-    co_return co_await descriptor.withTimeout(DESCRIPTOR_TIMEOUT);
+    if (exitCode != 0) {
+        throw AException(
+            "{} could not be given to this user: chown has exited with code {}"_format(UINPUT_PATH, exitCode));
+    }
 }
 }   // namespace
-
-APath uinputHelperPath() {
-    // the name is a string literal already: stringized again, it would keep the quotes in the name of the file
-    return AProcess::self()->getPathToExecutable().parent() / AUICLICKER_HELPER_NAME;
-}
 
 AFuture<InjectorOpenResult> openInputInjector(InjectorAccess access) {
     try {
@@ -112,7 +106,7 @@ AFuture<InjectorOpenResult> openInputInjector(InjectorAccess access) {
         if (!device) {
             if (!canElevate()) {
                 co_return injector::Unavailable {
-                    .reason = "Opening {} requires administrator rights, but pkexec or the helper is not found"_format(
+                    .reason = "Opening {} requires administrator rights, but pkexec or chown is not found"_format(
                         UINPUT_PATH),
                 };
             }
@@ -121,7 +115,13 @@ AFuture<InjectorOpenResult> openInputInjector(InjectorAccess access) {
                     .reason = "Opening {} requires administrator rights"_format(UINPUT_PATH), .canElevate = true
                 };
             }
-            device = co_await openElevated();
+            co_await giveDeviceToUser();
+            // the device belongs to the user now, so it is opened the way it is opened when nothing had to be granted
+            device = openDirectly();
+            if (!device) {
+                throw AException(
+                    "{} is still closed to this user after the administrator rights were granted"_format(UINPUT_PATH));
+            }
         }
         co_return InjectorOpenResult { AUInputInjector::create(std::move(*device)) };
     } catch (const AException& e) {

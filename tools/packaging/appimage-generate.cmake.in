@@ -1,7 +1,7 @@
 # Run by CPack (the External generator) in place of the script aui_app makes for AUI_APP_PACKAGING=AUI_APPIMAGE.
 # CMakeLists.txt says why it is this one.
 
-# The application and the privileged helper, by the paths of the build.
+# The application, by the path of the build.
 include("@CMAKE_CURRENT_BINARY_DIR@/packaging/executables.cmake")
 
 # The desktop entry and the icons aui_app has made.
@@ -41,10 +41,9 @@ foreach (_icon IN LISTS _icons)
     list(APPEND _icon_args "--icon-file=${_icon}")
 endforeach ()
 
-# The helper goes next to the application, where the application looks for it.
 execute_process(
         COMMAND ${_run} "${LINUXDEPLOY_EXECUTABLE}" "--appdir=${_appdir}" "--desktop-file=${APP_FILES}/@APP_ID@.desktop"
-                "--executable=${APPLICATION}" "--executable=${HELPER}" ${_icon_args}
+                "--executable=${APPLICATION}" ${_icon_args}
         RESULT_VARIABLE _result)
 if (NOT _result EQUAL 0)
     message(FATAL_ERROR "linuxdeploy has failed to deploy the application: ${_result}")
