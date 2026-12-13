@@ -12,6 +12,8 @@
 #include <AUI/View/AText.h>
 #include <AUI/View/Dynamic.h>
 
+#include "Choice.h"
+
 using namespace ass;
 using namespace declarative;
 
@@ -81,22 +83,10 @@ _<ANumberPicker> numberPicker(AProperty<int>& property, const SettingRange& rang
 }
 
 /**
- * @brief A radio button that makes the property take `value`.
- */
-template <typename T>
-_<AView> choice(AProperty<T>& property, T value, AString title) {
-    return RadioButton {
-        .checked = AUI_REACT(*property == value),
-        .onClick = [property = &property, value] { *property = value; },
-        .content = Label { std::move(title) },
-    }();
-}
-
-/**
  * @brief A radio button per value of an enumerated setting, each named as the value reads.
  */
 template <Enumerated T>
-_<AView> choices(AProperty<T>& property) {
+_<AView> choices(AProperty<T>* property) {
     return [&]<size_t... I>(std::index_sequence<I...>) {
         constexpr auto values = aui::enumerate::ALL_VALUES<T>;
         return Horizontal { choice(property, values[I], enumTitle(values[I]))... }()
@@ -278,12 +268,12 @@ _<AViewContainer> MainWindow::settingsForm() {
     });
 
     const auto form = _form({
-      { "Mouse button"_as, choices(clicker->settings.button) },
-      { "Click"_as, choices(clicker->settings.type) },
+      { "Mouse button"_as, choices(&clicker->settings.button) },
+      { "Click"_as, choices(&clicker->settings.type) },
       { "Repeat"_as,
         Horizontal {
-          choice(clicker->settings.repeatForever, true, "Forever"),
-          choice(clicker->settings.repeatForever, false, "Times"),
+          choice(&clicker->settings.repeatForever, true, "Forever"),
+          choice(&clicker->settings.repeatForever, false, "Times"),
           repeatCount,
         }() AUI_OVERRIDE_STYLE { LayoutSpacing { 4_dp } } },
       { "Random interval"_as,
@@ -293,8 +283,8 @@ _<AViewContainer> MainWindow::settingsForm() {
         }() AUI_OVERRIDE_STYLE { LayoutSpacing { 4_dp } } },
       { "Hotkey"_as,
         Horizontal {
-          choice(clicker->settings.hotkeyMode, HotkeyMode::TOGGLE, "Toggles clicking"),
-          choice(clicker->settings.hotkeyMode, HotkeyMode::HOLD, "Clicks while held"),
+          choice(&clicker->settings.hotkeyMode, HotkeyMode::TOGGLE, "Toggles clicking"),
+          choice(&clicker->settings.hotkeyMode, HotkeyMode::HOLD, "Clicks while held"),
         }() AUI_OVERRIDE_STYLE { LayoutSpacing { 12_dp } } },
     }) AUI_OVERRIDE_STYLE { LayoutSpacing { 4_dp } };
 
