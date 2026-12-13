@@ -1,0 +1,40 @@
+# Standard routine
+cmake_minimum_required(VERSION 3.16)
+project(example_app
+        VERSION 0.0.12 # CI_PROJECT_VERSION
+    )
+
+option(BUILD_SHARED_LIBS "Build shared libs" OFF)
+option(AUIB_FORCE_PRECOMPILED "AUI.Boot: force precompiled dependencies" OFF)
+option(AUIB_NO_PRECOMPILED "AUI.Boot: disable precompiled dependencies" OFF)
+
+set(AUI_VERSION 7f573c8dc9d14518d3cbacfc2a449bb1073d8d54)
+
+# Use AUI.Boot
+include(aui.boot.cmake)
+
+# import AUI
+auib_import(aui https://github.com/aui-framework/aui
+        COMPONENTS core views curl json crypt updater
+        VERSION ${AUI_VERSION})
+
+
+# Create the executable. This function automatically links all sources from the src/ folder,
+# creates CMake target and places the resulting executable to bin/ folder.
+aui_executable(${PROJECT_NAME})
+
+# Link required libs
+aui_link(${PROJECT_NAME} PRIVATE aui::core aui::views aui::updater)
+
+# Compile assets
+aui_compile_assets(${PROJECT_NAME})
+
+# Enable testing
+aui_enable_tests(${PROJECT_NAME})
+
+# Setup icon, display name, etc
+aui_app(TARGET ${PROJECT_NAME}
+        NAME "AUI App Example"
+        VENDOR "AUI Project"
+        ICON "assets/img/icon.svg"
+)
