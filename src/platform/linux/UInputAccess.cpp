@@ -4,7 +4,6 @@
 #include <unistd.h>
 
 #include <cstdlib>
-#include <string_view>
 
 #include <AUI/IO/APath.h>
 #include <AUI/Logging/ALogger.h>
@@ -18,8 +17,11 @@
 namespace {
 constexpr auto LOG_TAG = "uinput";
 constexpr auto UINPUT_PATH = "/dev/uinput";
-constexpr std::string_view PKEXEC = "pkexec";
-constexpr std::string_view CHOWN = "chown";
+constexpr auto PKEXEC = "pkexec";
+constexpr auto CHOWN = "chown";
+constexpr auto FLATPAK_SPAWN = "flatpak-spawn";
+constexpr auto ON_THE_HOST = "--host";
+constexpr auto EXIT_WITH_THE_APPLICATION = "--watch-bus";   // an option of flatpak-spawn
 
 /**
  * @brief Exit code of pkexec when the user has dismissed the authentication.
@@ -49,24 +51,32 @@ AOptional<APath> findExecutable(AStringView name) {
 }
 
 /**
+ * @brief Whether the application runs inside a Flatpak, as Flatpak tells it by FLATPAK_ID.
+ */
+bool isFlatpak() { return std::getenv("FLATPAK_ID") != nullptr; }
+
+/**
  * @brief Why the administrator rights can't be asked for; empty when they can be.
  * @details
- * Nothing can be run with the rights of an administrator inside a Flatpak. There the device is given to the user by a
- * udev rule.
+ * Nothing can be run with the rights of an administrator inside a Flatpak. There flatpak-spawn has the command run on
+ * the host, where pkexec and chown are looked up: only the way to the host can be missing.
  */
 AOptional<injector::Unavailable> noWayToElevate() {
-    if (std::getenv("FLATPAK_ID")) {
+    if (isFlatpak()) {
+        if (findExecutable(FLATPAK_SPAWN)) {
+            return std::nullopt;
+        }
         return injector::Unavailable {
             .reason =
-                "Opening {} requires administrator rights, and a Flatpak can't get them: the device has to be "
-                "given to your user by a udev rule, as the README of AUIclicker says"_format(UINPUT_PATH),
+                "Opening {} requires administrator rights, but {} is not found"_format(UINPUT_PATH, FLATPAK_SPAWN),
         };
     }
     if (findExecutable(PKEXEC) && findExecutable(CHOWN)) {
         return std::nullopt;
     }
     return injector::Unavailable {
-        .reason = "Opening {} requires administrator rights, but pkexec or chown is not found"_format(UINPUT_PATH),
+        .reason =
+            "Opening {} requires administrator rights, but {} or {} is not found"_format(UINPUT_PATH, PKEXEC, CHOWN),
     };
 }
 
@@ -88,6 +98,31 @@ _<UnixFd> openDirectly() {
 }
 
 /**
+ * @brief What is run to make /dev/uinput belong to this user: pkexec, to run chown.
+ * @details
+ * Inside a Flatpak there is no pkexec, and nothing can be run with the rights of an administrator: flatpak-spawn has
+ * the helper of Flatpak run the command on the host, and exits with the code the command has exited with. pkexec and
+ * chown are not in the Flatpak to be looked up, so there they go by name.
+ */
+struct CommandToGiveDevice {
+    AString executable;
+    AVector<AString> arguments;
+};
+
+CommandToGiveDevice commandToGiveDevice() {
+    if (!isFlatpak()) {
+        return {
+            .executable = *findExecutable(PKEXEC),
+            .arguments = { *findExecutable(CHOWN), AString::number(getuid()), UINPUT_PATH },
+        };
+    }
+    return {
+        .executable = *findExecutable(FLATPAK_SPAWN),
+        .arguments = { ON_THE_HOST, EXIT_WITH_THE_APPLICATION, PKEXEC, CHOWN, AString::number(getuid()), UINPUT_PATH },
+    };
+}
+
+/**
  * @brief Makes /dev/uinput belong to this user, so that the application opens it as is.
  * @details
  * pkexec runs chown. That is all that is done with the administrator rights: the device is opened and configured by
@@ -95,9 +130,10 @@ _<UnixFd> openDirectly() {
  * the user until the next boot: taking it back would ask for the password again.
  */
 AFuture<> giveDeviceToUser() {
+    const auto command = commandToGiveDevice();
     auto process = AProcess::create({
-      .executable = *findExecutable(PKEXEC),
-      .args = AProcess::ArgStringList { .list = { *findExecutable(CHOWN), AString::number(getuid()), UINPUT_PATH } },
+      .executable = command.executable,
+      .args = AProcess::ArgStringList { .list = command.arguments },
     });
     process->run();
     AUI_DEFER {

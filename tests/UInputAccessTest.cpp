@@ -16,6 +16,24 @@
 
 namespace {
 constexpr auto UINPUT_PATH = "/dev/uinput";
+constexpr auto PKEXEC = "pkexec";
+constexpr auto CHOWN = "chown";
+constexpr auto FLATPAK_SPAWN = "flatpak-spawn";
+
+/**
+ * @brief What pkexec exits with, and what the window says of it.
+ * @details
+ * pkexec exits with 126 when the user has dismissed its dialog, and with 127 when it could not ask at all; chown, with
+ * 1 when it has failed.
+ */
+constexpr std::array ANSWERS_OF_PKEXEC {
+    std::pair { 126, "Administrator rights were not granted" },
+    std::pair {
+      127,
+      "The administrator rights could not be requested: there is nobody to ask for the password, or this user is "
+      "not allowed to" },
+    std::pair { 1, "/dev/uinput could not be given to this user: chown has exited with code 1" }
+};
 
 /**
  * @brief PATH of the process while the object lives: a directory of its own goes first in it, or takes its place.
@@ -73,16 +91,16 @@ private:
 };
 
 /**
- * @brief A pkexec that has run nothing: writes its arguments down and exits with the code given.
+ * @brief An executable that has run nothing: writes its arguments down and exits with the code given.
  */
-class PkexecStandIn {
+class StandIn {
 public:
-    explicit PkexecStandIn(int exitCode) : mArguments(mPath.directory() / "pkexec.arguments") {
-        mPath.putFirst("pkexec", "#!/bin/sh\necho \"$@\" > \"$0.arguments\"\nexit {}\n"_format(exitCode));
+    StandIn(AStringView name, int exitCode) : mArguments(mPath.directory() / "{}.arguments"_format(name)) {
+        mPath.putFirst(name, "#!/bin/sh\necho \"$@\" > \"$0.arguments\"\nexit {}\n"_format(exitCode));
     }
 
     /**
-     * @return What pkexec was asked to run, word by word.
+     * @return What the executable was asked, word by word.
      */
     AVector<AString> arguments() const {
         std::ifstream file(mArguments.toStdString());
@@ -109,11 +127,12 @@ public:
 };
 
 /**
- * @brief What the application reports about the device once pkexec has exited with `exitCode`.
+ * @brief What the application reports about the device once the executable that was to give it has exited with
+ * `exitCode`.
  * @return empty if the device is reported ready, or nothing is reported in time.
  */
-AOptional<injector::Unavailable> reportedAfterPkexec(int exitCode) {
-    PkexecStandIn pkexec(exitCode);
+AOptional<injector::Unavailable> reportedAfter(AStringView executable, int exitCode) {
+    StandIn standIn(executable, exitCode);
     auto opened = openInputInjector(InjectorAccess::ELEVATE_IF_NEEDED);
     if (!waitFor([&] { return opened.hasResult(); })) {
         return std::nullopt;
@@ -145,7 +164,7 @@ protected:
  * @brief The application asks pkexec to make the device belong to this user, and to do nothing else.
  */
 TEST_F(UinputAccessTest, AsksPkexecToGiveTheDeviceToThisUser) {
-    PkexecStandIn pkexec(0);
+    StandIn pkexec(PKEXEC, 0);
 
     auto opened = openInputInjector(InjectorAccess::ELEVATE_IF_NEEDED);
     ASSERT_TRUE(waitFor([&] { return opened.hasResult(); })) << "nothing is reported";
@@ -165,18 +184,8 @@ TEST_F(UinputAccessTest, AsksPkexecToGiveTheDeviceToThisUser) {
  * message of the wrapper, with "exception reported:" in front of the sentence.
  */
 TEST_F(UinputAccessTest, SaysWhatPkexecHasAnswered) {
-    // pkexec exits with 126 when the user has dismissed its dialog, and with 127 when it could not ask at all; chown,
-    // with 1 when it has failed
-    constexpr std::array ANSWERS {
-        std::pair { 126, "Administrator rights were not granted" },
-        std::pair {
-          127,
-          "The administrator rights could not be requested: there is nobody to ask for the password, or this user is "
-          "not allowed to" },
-        std::pair { 1, "/dev/uinput could not be given to this user: chown has exited with code 1" }
-    };
-    for (const auto& [exitCode, reason] : ANSWERS) {
-        const auto reported = reportedAfterPkexec(exitCode);
+    for (const auto& [exitCode, reason] : ANSWERS_OF_PKEXEC) {
+        const auto reported = reportedAfter(PKEXEC, exitCode);
         ASSERT_TRUE(reported.hasValue())
             << "pkexec exit code " << exitCode << ": the device is not reported unavailable";
         EXPECT_EQ(reported->reason, AString(reason)) << "pkexec exit code " << exitCode;
@@ -188,7 +197,7 @@ TEST_F(UinputAccessTest, SaysWhatPkexecHasAnswered) {
  * @brief When the device is closed to the user all the same, the window says so instead of going on without it.
  */
 TEST_F(UinputAccessTest, SaysWhenTheDeviceStaysClosed) {
-    const auto reported = reportedAfterPkexec(0);
+    const auto reported = reportedAfter(PKEXEC, 0);
     ASSERT_TRUE(reported.hasValue()) << "the device is not reported unavailable";
     EXPECT_EQ(
         reported->reason,
@@ -216,19 +225,54 @@ TEST_F(UinputAccessTest, OffersNothingWithoutPkexec) {
 }
 
 /**
- * @brief A Flatpak can't get the rights: the window says how the user gets them instead, and offers nothing.
+ * @brief Inside a Flatpak there is no pkexec to run: the application asks flatpak-spawn to run it on the host, and to
+ * do nothing else.
  */
-TEST_F(UinputAccessTest, ExplainsTheRuleUnderFlatpak) {
+TEST_F(UinputAccessTest, UnderFlatpakAsksTheHostToRunPkexec) {
     Flatpak flatpak;
+    StandIn spawn(FLATPAK_SPAWN, 0);
+
+    auto opened = openInputInjector(InjectorAccess::ELEVATE_IF_NEEDED);
+    ASSERT_TRUE(waitFor([&] { return opened.hasResult(); })) << "nothing is reported";
+
+    // on the host; gone with the application, the prompt of the password included; pkexec by its name to run chown,
+    // this user by its number, the device
+    const auto arguments = spawn.arguments();
+    const AVector<AString> expected { "--host", "--watch-bus", PKEXEC, CHOWN, AString::number(getuid()), UINPUT_PATH };
+    ASSERT_EQ(arguments.size(), expected.size());
+    for (std::size_t i = 0; i < expected.size(); ++i) {
+        EXPECT_EQ(arguments[i], expected[i]) << "word " << i;
+    }
+}
+
+/**
+ * @brief Inside a Flatpak the window says what pkexec has answered in the same words: flatpak-spawn exits with the
+ * code of the command it has had run on the host.
+ */
+TEST_F(UinputAccessTest, UnderFlatpakSaysWhatPkexecHasAnswered) {
+    Flatpak flatpak;
+    for (const auto& [exitCode, reason] : ANSWERS_OF_PKEXEC) {
+        const auto reported = reportedAfter(FLATPAK_SPAWN, exitCode);
+        ASSERT_TRUE(reported.hasValue()) << "exit code " << exitCode << ": the device is not reported unavailable";
+        EXPECT_EQ(reported->reason, AString(reason)) << "exit code " << exitCode;
+        EXPECT_TRUE(reported->canElevate) << "flatpak-spawn is found, so the user can try again";
+    }
+}
+
+/**
+ * @brief Inside a Flatpak with no flatpak-spawn there is no way to the host: the window explains, and offers nothing.
+ */
+TEST_F(UinputAccessTest, UnderFlatpakOffersNothingWithoutFlatpakSpawn) {
+    Flatpak flatpak;
+    Path path;
+    path.useOnly();
     auto opened = openInputInjector(InjectorAccess::ELEVATE_IF_NEEDED);
 
     // the device is closed, and that is seen before the first suspension of the coroutine
     ASSERT_TRUE(opened.hasResult());
     const auto unavailable = std::get_if<injector::Unavailable>(&*opened);
     ASSERT_NE(unavailable, nullptr);
-    EXPECT_EQ(
-        unavailable->reason,
-        AString("Opening /dev/uinput requires administrator rights, and a Flatpak can't get them: the device "
-                "has to be given to your user by a udev rule, as the README of AUIclicker says"));
+    EXPECT_EQ(unavailable->reason, AString("Opening /dev/uinput requires administrator rights, but flatpak-spawn is "
+                                           "not found"));
     EXPECT_FALSE(unavailable->canElevate);
 }

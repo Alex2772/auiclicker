@@ -8,6 +8,9 @@ finish-args:
   # The application draws through X11, by XWayland on Wayland: AUI has no Wayland backend. Not fallback-x11: that one
   # hides X11 from the application on a Wayland session, and it dies with no display.
   - --socket=x11
+  # "Grant access" has pkexec chown run on the host, by flatpak-spawn and the helper of Flatpak. The helper listens on
+  # that name, and by it whatever runs in the sandbox can run anything outside it.
+  - --talk-name=org.freedesktop.Flatpak
   # The fonts of the user and their configuration of them: the runtime has a few fonts of its own.
   - --filesystem=xdg-data/fonts:ro
   - --filesystem=xdg-config/fontconfig:ro

@@ -21,7 +21,8 @@ code is in `src/platform/linux/UInputInjector.cpp`.
 `/dev/uinput` belongs to root. When the user can't open it, the window offers to get the rights: the application runs
 `chown` through `pkexec`, and the system asks for a password. From then on the device belongs to the user, and the
 application opens and configures it itself, as it does for a user that has got the device from a udev rule. Nothing of
-the application runs as root.
+the application runs as root. Inside a Flatpak there is no `pkexec` to run: there the application has the command run on
+the host, by `flatpak-spawn`.
 
 polkit runs a program without an action of its own, as `chown` is here, for administrators only: the password of a user
 of `wheel` on Fedora, of `sudo` on Ubuntu. The device goes back to root at the next boot, so the password is asked once
@@ -60,8 +61,8 @@ The desktop entry has to run the application by a path the desktop can find: an 
 
 - Linux with the `uinput` module of the kernel. If there is no `/dev/uinput`, `modprobe uinput` creates it.
 - `xdg-desktop-portal` with a backend that implements the GlobalShortcuts interface, for the global shortcut.
-- Access to `/dev/uinput`, or `pkexec` and the password of an administrator. A Flatpak has only the first way: the
-  udev rule.
+- Access to `/dev/uinput`, or `pkexec` and the password of an administrator: on the host, if the application is a
+  Flatpak.
 
 # Building
 
@@ -128,15 +129,18 @@ flatpak build-bundle build-flatpak-repo AUIclicker.flatpak io.github.alex2772.au
 The sandbox changes two things for the application:
 
 - `/dev/uinput` is visible inside it (`--device=all`; Flatpak has no narrower value for the device), but the rights to
-  the device are not given by that. Nothing can be run with the rights of an administrator inside a Flatpak, so the
-  window offers no way to get them and says so instead: the device has to be given to the user by the udev rule above.
+  the device are not given by that. Nothing can be run with the rights of an administrator inside a Flatpak, so
+  "Grant access" has `pkexec chown` run on the host: `flatpak-spawn --host` passes the command to the helper of Flatpak.
+  The helper listens on `org.freedesktop.Flatpak`, and the manifest lets the application talk to it. By that name
+  whatever runs in the sandbox can run anything outside it, as the user: as a sandbox, such a Flatpak keeps nothing.
+  The udev rule above is the way without a password and without that name.
 - The application has a home of its own, `~/.var/app/io.github.alex2772.auiclicker`, where its settings are in
   `data/io.github.alex2772.auiclicker/settings.json`, apart from the settings of a build that is not a Flatpak.
 
 The manifest builds the sources of this directory and lets AUI.Boot fetch AUI and its dependencies when CMake
 configures the project, with the network on for the build (`--share=network`). That is good for a build of your own;
 Flathub does not take a build that fetches what it builds. For Flathub, every source AUI.Boot fetches has to become a
-module of the manifest.
+module of the manifest. The name `org.freedesktop.Flatpak` is a way out of the sandbox, which Flathub reviews strictly.
 
 # Testing
 
