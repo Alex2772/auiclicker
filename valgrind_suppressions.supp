@@ -7,8 +7,21 @@
 # This file is a suppression list for valgrind (dynamic analysis tool). Use this file as such:
 # valgrind --suppressions=valgrind_suppressions.supp  ./Tests
 
+# AUI passes the path to the executable to the library that resolves the symbols of a stack trace as a pointer into a
+# temporary, and the library opens the file by it later, at the first exception that is logged. Valgrind 3.26 names the
+# parameter of openat "pathname"; older versions name it "filename". A suppression takes one name, so there are two.
+
 {
    Backtrace
+   Memcheck:Param
+   openat(pathname)
+   ...
+   fun:backtrace_open
+   ...
+}
+
+{
+   Backtrace, older valgrind
    Memcheck:Param
    openat(filename)
    ...
