@@ -111,6 +111,10 @@ takes about two.
 
 The Flatpak is built in Release, without the tests, and without `aui::dev_extras`.
 
+The application draws through X11, by XWayland on Wayland: AUI has no Wayland backend. So the manifest asks for the X11
+socket itself and not for `fallback-x11`; that one hides X11 from the application on a Wayland session, and the
+application dies with no display.
+
 A bundle is one file to give the application to others. They install it by `flatpak install AUIclicker.flatpak`; the
 runtime is taken from Flathub. To build the bundle instead of installing:
 

@@ -5,8 +5,9 @@ runtime-version: '25.08'
 sdk: org.freedesktop.Sdk
 command: auiclicker
 finish-args:
-  - --socket=fallback-x11
-  - --socket=wayland
+  # The application draws through X11, by XWayland on Wayland: AUI has no Wayland backend. Not fallback-x11: that one
+  # hides X11 from the application on a Wayland session, and it dies with no display.
+  - --socket=x11
   # The fonts of the user and their configuration of them: the runtime has a few fonts of its own.
   - --filesystem=xdg-data/fonts:ro
   - --filesystem=xdg-config/fontconfig:ro
