@@ -34,3 +34,6 @@ modules:
           - .flatpak-builder
           - build
           - build-flatpak
+          # made of the build, as README.md says
+          - build-flatpak-repo
+          - AUIclicker.flatpak

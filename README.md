@@ -111,6 +111,16 @@ takes about two.
 
 The Flatpak is built in Release, without the tests, and without `aui::dev_extras`.
 
+A bundle is one file to give the application to others. They install it by `flatpak install AUIclicker.flatpak`; the
+runtime is taken from Flathub. To build the bundle instead of installing:
+
+```shell
+flatpak-builder --user --force-clean --ccache --repo=build-flatpak-repo build-flatpak \
+    io.github.alex2772.auiclicker.yml
+flatpak build-bundle build-flatpak-repo AUIclicker.flatpak io.github.alex2772.auiclicker \
+    --runtime-repo=https://flathub.org/repo/flathub.flatpakrepo
+```
+
 The sandbox changes two things for the application:
 
 - `/dev/uinput` is visible inside it (`--device=all`; Flatpak has no narrower value for the device), but the rights to
