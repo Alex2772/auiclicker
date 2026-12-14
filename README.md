@@ -234,6 +234,6 @@ Not supported yet. Everything that depends on the platform is behind `src/platfo
 
 # Continuous integration
 
-GitHub Actions builds and tests the application on Linux, packs a portable archive, and makes a draft of a release when
-a push to `master` changes the version in `CMakeLists.txt`. On pull requests, clang-tidy and valgrind check the code as
-well.
+GitHub Actions builds and tests the application on Linux, makes the bundle of the Flatpak, and, on a push to `master`,
+makes a draft of a release with it, named by the version in `CMakeLists.txt`. On pull requests, clang-tidy and valgrind
+check the code as well.

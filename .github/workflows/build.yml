@@ -78,26 +78,31 @@ jobs:
         working-directory: ${{github.workspace}}/build/bin
         run: ${{github.workspace}}/build/bin/Tests
 
-      - name: Pack Portable
-        working-directory: ${{github.workspace}}/build
-        run: |
-          cmake . -DAUI_APP_PACKAGING=AUI_PORTABLE_TGZ
-          cmake --build . --config RelWithDebInfo
-          cpack . -CRelWithDebInfo -B artifacts
+  # The artifact of Linux is the bundle of the Flatpak: AUIclicker.flatpak, uploaded as "Linux". The image has the
+  # runtime and the SDK of the manifest installed; AUI.Boot fetches AUI and its dependencies when CMake configures the
+  # project, and the action builds with the network on.
+  flatpak:
+    name: Flatpak
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/flathub-infra/flatpak-github-actions:freedesktop-25.08
+      options: --privileged
+    steps:
+      - name: Fetch sources
+        uses: actions/checkout@v4
 
-      - name: Upload
-        uses: actions/upload-artifact@v4
+      - name: Build the bundle
+        uses: flatpak/flatpak-github-actions/flatpak-builder@v6
         with:
-          path: ${{github.workspace}}/build/artifacts/*.*
-          name: Linux
-
-
+          manifest-path: io.github.alex2772.auiclicker.yml
+          bundle: AUIclicker.flatpak
+          artifact-name: Linux
 
   release-draft:
     runs-on: ubuntu-latest
     permissions: write-all
     if: github.event_name != 'pull_request'
-    needs: [ build-linux ]
+    needs: [ build-linux, flatpak ]
     name: "Release draft"
     steps:
       - name: Fetch sources
